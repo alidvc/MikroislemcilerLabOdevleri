@@ -1,0 +1,74 @@
+.STACK 100h       ; Stack boyutu
+
+.DATA
+SAYILAR DB 55, 12, 90, 34, 78, 23, 67, 45, 89, 11
+ELEMAN_SAYISI EQU 10
+
+.CODE
+ANA_PROGRAM PROC
+    ; Veri segmentini (DS) ayarlama
+    MOV AX, @DATA
+    MOV DS, AX
+
+    ; Dizinin baslangic adresi
+    MOV SI, OFFSET SAYILAR 
+
+    ; DIS DONGU (i): CX = N-1 = 9'dan 0'a kadar sayacak
+    MOV CX, ELEMAN_SAYISI - 1 ; CX = 9 (Dis dongu sayaci)
+
+DIS_DONGU:
+    ; CX'i korumaya gerek yok, LOOP komutu zaten CX'i yonetecek.
+    ; Ancak iceride baska yazmaclarin korunmasi gerekebilir.
+    
+    PUSH CX    ; Dis dongu sayacini (CX) koru
+    
+    ; --- En Kucuk Elemani Bulma ---
+    MOV DI, SI   ; DI = i. indis adresi
+    MOV AL, [DI] ; AL = Min deger
+    MOV BX, DI   ; BX = Min degerin adresi
+    
+    INC DI     ; DI, bir sonraki elemana gecer (j = i+1)
+    
+    ; IC DONGU (j) Sayacini Hesaplama
+    ; Ic dongu N - (i+1) kadar calismali.
+    ; Toplam calisma = N - (DI'nin baslangici - Dizinin baslangici)
+    
+    ; i = N - 1 - CX (CX=9 ise i=0, CX=0 ise i=9)
+    MOV AH, ELEMAN_SAYISI ; AH = 10 (N)
+    MOV DH, CL            ; CL, CX'in alt bayti (mevcut i'nin tersi)
+    SUB AH, DH            ; AH = N - (N-1-i) = i + 1
+    
+    ; DH, ic dongu sayaci olacak.
+    MOV DH, ELEMAN_SAYISI ; DH = 10
+    SUB DH, AH            ; DH = 10 - (i + 1) -> Ic dongu calisma sayisi
+    
+IC_DONGU:
+    ; [DI] ile AL'deki (min) degeri karsilastir
+    CMP AL, [DI]
+    JBE SONRAKI_ELEMAN ; AL <= [DI] ise, AL hala min'dir.
+
+    ; Yeni daha kucuk bir deger bulundu
+    MOV AL, [DI] 
+    MOV BX, DI   
+
+SONRAKI_ELEMAN:
+    INC DI       ; Bir sonraki elemana git (j++)
+    DEC DH       ; Ic dongu sayacini azalt
+    JNZ IC_DONGU ; Ic dongu devam et
+
+    ; --- Takas (Swap) Islemi ---
+    MOV AH, [SI]   
+    MOV [BX], AH   
+    MOV [SI], AL   
+    
+    POP CX     ; Dis dongu sayacini (CX) geri yukle
+    INC SI     ; Dis dongu indisi (i) bir sonraki elemana gec
+    LOOP DIS_DONGU ; CX'i azalt ve 0 degilse DIS_DONGU'ya atla
+
+    ; --- Program Sonu ---
+    MOV AH, 4CH
+    INT 21H
+    
+ANA_PROGRAM ENDP
+END ANA_PROGRAM  
+ret

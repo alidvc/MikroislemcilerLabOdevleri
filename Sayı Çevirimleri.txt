@@ -1,0 +1,61 @@
+Alıştırma 1:
+Aşağıdaki decimal sayıların  doubleword-length(32-bit) 2’ye tümleyen gösterimlerini bulunuz.
+
+3874               00000000 00000000 00001111 00100010
+
+1000000            00000000 00001111 01000010 01000000
+
+-100		   11111111 11111111 11111111 10011100
+
+-5555              11111111 11111111 11101010 01001101
+
+-4		   11111111 11111111 11111111 11111100
+
+32767		   00000000 00000000 01111111 11111111
+
+Alıştırma 2:
+
+Aşağıdaki decimal sayıların  byte-length(8-bit) 2’ye tümleyen gösterimlerini bulunuz.
+
+23		00010111
+
+111		01101111
+
+-100		10011100
+-55		11001001
+
+99		01100011
+
+-15		11110001
+
+
+Alıştırma 3:
+
+Aşağıdaki 16-bit word-length sayılar hem 2’ye tümleysen sayı, hem de işaretsiz sayı olarak yorumlanabilir. Her bir yoruma göre karşılık gelen decimal sayıları bulunuz.
+
+2'ye tümleyen sayı olarak yorumlarsak;
+
+00 A3		163
+
+FF FE		-2
+6F 20		28448
+B6 4A		-18870
+AB 05		-21755
+
+53 D2		21458
+
+İşaretsiz sayı olarak yorumlarsak;
+
+00 A3		163
+
+FF FE		65534
+6F 20   	28448
+B6 4A		46666
+AB 05		43781
+
+53 D2		21458
+
+
+
+
+

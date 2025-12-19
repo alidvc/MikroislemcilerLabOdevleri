@@ -1,0 +1,256 @@
+.MODEL SMALL              ; Program modeli: SMALL -> tek kod segmenti ve tek veri segmenti kullanilir.
+.STACK 100H              ; Stack (yigin) boyutu: 0x100 (256) byte. RET, PUSH/POP icin alan saglar.
+
+.DATA
+    ; ------------------------
+    ; 32-bit carpilacak sayilar
+    ; DD = Double Word (4 byte, 32-bit)
+    ; Bellekte little-endian (dusuk byte dusuk adreste) olarak saklanir.
+    ; ------------------------
+    sayi1 DD 12345678h    ; sayi1 = 0x12345678  (low word = 5678h, high word = 1234h)
+    sayi2 DD 0ABCDEFh     ; sayi2 = 0x0ABCDEF   (low word = CDEFh, high word = 00ABh)
+
+    ; ------------------------
+    ; 64-bitlik sonuc: 4 x 16-bit (her biri DW)
+    ; sonuc_w0 = least significant word (LSW)
+    ; sonuc_w3 = most significant word (MSW)
+    ; ------------------------
+    sonuc_w0 DW 0         ; en dusuk 16-bit (bits 15..0)
+    sonuc_w1 DW 0         ; sonraki 16-bit (bits 31..16)
+    sonuc_w2 DW 0         ; sonraki 16-bit (bits 47..32)
+    sonuc_w3 DW 0         ; en yuksek 16-bit (bits 63..48)
+
+    ; ------------------------
+    ; Temp: 64-bit gecici alan (sayi1 burada tutulur ve sola kaydirilir)
+    ; temp_w0 = dusuk word, temp_w3 = ust word
+    ; ------------------------
+    temp_w0 DW 0
+    temp_w1 DW 0
+    temp_w2 DW 0
+    temp_w3 DW 0
+
+    ; Ekrana yazdirma mesajlari (DOS INT 21h AH=9 ile yazdirilacak, '$' ile bitiyor)
+    msg1 DB '32-bit x 32-bit Carpim Tamamlandi!',13,10,'$' ; CR(13),LF(10) sonra '$'
+    msg2 DB 'Simple I/O (port 110): 1=alt, 2=orta1, 3=orta2, 4=ust',13,10,'$'
+    msg3 DB 'Secim yapildi, LED Display guncellendi -> $'
+
+.CODE
+START:
+    MOV AX, @DATA         ; .DATA segment'inin baslangic adresini (segment numarasini) tutar.
+    MOV DS, AX            ; DS register'ina veri segmenti tabanini yukle
+
+    ; =====================================================
+    ; 1) SAYI1'i temp'e (64-bit) yukle (genisletilmis)
+    ; =====================================================
+    MOV AX, WORD PTR [sayi1]   ; AX = dusuk 16-bit of sayi1 (sayi1 offsetindeki ilk word)
+    MOV temp_w0, AX            ; temp_w0 = sayi1[15:0]  (temp dusuk word)
+
+    MOV AX, WORD PTR [sayi1+2] ; AX = yuksek 16-bit of sayi1 (sayi1 + 2 offset)
+    MOV temp_w1, AX            ; temp_w1 = sayi1[31:16] (temp ikinci word)
+
+    MOV temp_w2, 0             ; temp ust iki word'unu sifirla (genisletme: 32-bit -> 64-bit)
+    MOV temp_w3, 0             ; temp artik 64-bit'te sayi1 degerini icerir (ust 32 bit = 0)
+
+    ; =====================================================
+    ; 2) SAYI2'yi BX:CX register ciftine yukle (CX = ust word, BX = alt word)
+    ;    (Burada CX:BX 32-bit sayiyi temsil ediyor; LSB BX'in LSB'sinde)
+    ; =====================================================
+    MOV BX, WORD PTR [sayi2]   ; BX = sayi2[15:0]  (alt 16-bit)
+    MOV CX, WORD PTR [sayi2+2] ; CX = sayi2[31:16] (ust 16-bit)
+
+    MOV DX, 32                 ; DX = dongu sayaci => 32 bit icin 32 iterasyon gerekli  
+    
+    ; sayi2 register'da cunku surekli LSB kontrolu yapiliyor ve bu cok hizli olmali. temp bellekte cunku 64-bit ve 8086'da bu kadar register yok.
+    
+; =====================================================
+; 3) SHIFT-AND-ADD CARPMA DONGUSU (LSB'ten baslayarak)
+;    Her dongude:
+;      - Eger sayi2'nin LSB'si 1 ise sonuc += temp
+;      - temp <<= 1 (64-bit sola kaydir)
+;      - sayi2 >>= 1 (32-bit saga kaydir)
+; =====================================================
+CARPIM_DONGU:
+    TEST BX, 1                 ; BX & 1 ile BX'in en dusuk bitini (LSB) kontrol et
+                               ; TEST etmesi ZF/CF ayarlar: burada sadece parity/zero/overflow ilgilenmiyoruz
+    JZ KAYDIRMA                ; eger LSB = 0 ise toplama yapma, direkt kaydirmaya git
+
+    ; --- Eger LSB = 1 ise: 64-bit sonuc += temp ---
+    MOV AX, temp_w0            ; AX = temp_w0 (temp dusuk word)
+    ADD sonuc_w0, AX           ; sonuc_w0 += AX  (plain add, CF olusursa flag set edilir)
+
+    MOV AX, temp_w1            ; AX = temp_w1
+    ADC sonuc_w1, AX           ; sonuc_w1 += AX + CF (carry ile beraber ekle) -> 64-bit toplama devami
+
+    MOV AX, temp_w2            ; AX = temp_w2
+    ADC sonuc_w2, AX           ; ucuncu word + onceki carry
+
+    MOV AX, temp_w3            ; AX = temp_w3
+    ADC sonuc_w3, AX           ; en ust word + carry (son carry varsa tasar fakat biz 4 word'te tutuyoruz)
+
+KAYDIRMA:
+    ; --- temp'i 1 bit sola kaydir (64-bit) ---
+    ; SHL/RCL zinciri: SHL temp_w0 etkileyerek CF'yi ayarlar, sonra RCL ile carry ust kelimelere aktarilir
+    SHL temp_w0, 1             ; temp_w0 <<= 1, dusuk word icinde kaydirma, son cikan bit CF'ye gider
+    RCL temp_w1, 1             ; temp_w1 <<= 1, CF icerigini en dusuk bite al; temp_w0'un tasiyicisini al
+    RCL temp_w2, 1             ; temp_w2 <<= 1, yine ust kelimeler icin carry aktarimi
+    RCL temp_w3, 1             ; temp_w3 <<= 1, en ust kelime icin carry aktarimi
+
+    ; --- sayi2'yi 1 bit saga kaydir (32-bit: CX:BX) ---
+    ; SHR CX,1 once ust kelimeyi saga kaydirir ve onun LSB'si CF'ye gider
+    ; RCR BX,1 ise BX'i saga kaydirir ve CF'yi BX'in MSB'sine koyar => 32-bit saga kaydirma elde edilir
+    SHR CX, 1                  ; CX >>= 1, ust word saga kaydirildi (MSW'in LSB'si CF'ye yerlesir)
+    RCR BX, 1                  ; BX >> 1 (rotate through carry): CF ust word'dan gelen biti alir
+
+    DEC DX                     ; dongu sayacini azalt (DX = DX - 1)
+    JNZ CARPIM_DONGU           ; DX != 0 ise donguye devam et (32 kez tekrarlanacak)
+
+    ; =====================================================
+    ; 4) CARPIM TAMAMLANDI -> MESAJ YAZDIRMA
+    ; =====================================================
+    LEA DX, msg1               ; DX = offset msg1 (LEA = load effective address)
+    MOV AH, 9                  ; DOS print string hizmeti (INT 21h AH=9), '$' ile biten string yazdirir
+    INT 21h
+
+    LEA DX, msg2               ; kullaniciya port aciklamasi yaz
+    MOV AH, 9
+    INT 21h
+
+    ; =====================================================
+    ; 5) SONUCU HEX OLARAK YAZDIR (EN USTTEN EN ASAGIYA) 
+    ;    (Kullanici okunabilirlik icin once en yuksek word gosteriliyor)
+    ; =====================================================
+    MOV AX, sonuc_w3           ; AX = en ust 16-bit
+    CALL HEX_YAZ               ; AX icindeki 16-bit'i hex olarak yaz
+
+    MOV AX, sonuc_w2
+    CALL HEX_YAZ
+
+    MOV AX, sonuc_w1
+    CALL HEX_YAZ
+
+    MOV AX, sonuc_w0
+    CALL HEX_YAZ
+
+    ; Satir sonu (CR/LF) ekle
+    MOV DL, 13                 ; DL = CR (carriage return)
+    MOV AH, 2                  ; INT 21h AH=2 -> DL'deki karakteri yazdir
+    INT 21h
+
+    MOV DL, 10                 ; DL = LF (line feed)
+    INT 21h
+    MOV DL, 10                 ; ekstra LF (istege bagli; ekstra bos satir birakir)
+    INT 21h
+
+; =====================================================
+; 6) PORT DONGUSU: Kullanici 0x6E portundan 1/2/3/4 gonderir -> ilgili 16-bit parca LED'e verilir
+; =====================================================
+PORT_DONGUSU:
+    MOV DX, 6Eh                ; DX = 0x6E port adresi (Simple Input portu emulatorde)
+    IN AL, DX                  ; AL = inportb(0x6E)  -> porttan 1 byte oku
+                               ; NOT: port'tan gelen veri ASCII '1' (0x31) olabilir veya direkt 1 olabilir.
+                               ;      Burada kod direkt 1/2/3/4 bekliyor (binary), ASCII ise donusturme gerekir.
+
+    CMP AL, 1                  ; AL == 1 ? (binary 1)
+    JE GOSTER_W0
+
+    CMP AL, 2                  ; AL == 2 ?
+    JE GOSTER_W1
+
+    CMP AL, 3
+    JE GOSTER_W2
+
+    CMP AL, 4
+    JE GOSTER_W3
+
+    JMP PORT_DONGUSU           ; gecersiz giris ise tekrar bekle (sonsuz dongu)
+
+; -----------------------------
+; Hangi word gosterilecekse AX'e yukle
+; -----------------------------
+GOSTER_W0:
+    MOV AX, sonuc_w0           ; AX = en dusuk word (bits 15..0)
+    JMP LED_GOSTER
+
+GOSTER_W1:
+    MOV AX, sonuc_w1           ; AX = ikinci word (bits 31..16)
+    JMP LED_GOSTER
+
+GOSTER_W2:
+    MOV AX, sonuc_w2           ; AX = ucuncu word (bits 47..32)
+    JMP LED_GOSTER
+
+GOSTER_W3:
+    MOV AX, sonuc_w3           ; AX = en ust word (bits 63..48)
+    JMP LED_GOSTER
+
+; =====================================================
+; 7) LED_DISPLAY'e yaz ve ayni degeri ekranda hex goster
+; =====================================================
+LED_GOSTER:
+    PUSH AX                    ; AX'i yedekle (kullanilacak sonra geri al)
+                               ; not: OUT DX,AX islemi AX'i degistirmez ama guvenli programlama icin push/pop kullanilmis
+
+    MOV DX, 199                ; DX = 199 decimal = 0xC7 hex -> LED display port
+                               ; (assembler burada 199 decimal kabul eder; C7h yazmak daha acik olur)
+    OUT DX, AX                 ; portw(0xC7, AX) -> 16-bit'i LED'e gonderir (emulatorde LED guncellenir)
+
+    LEA DX, msg3               ; "Secim yapildi..." mesajini ekrana bas
+    MOV AH, 9
+    INT 21h
+
+    POP AX                     ; AX'i geri al (once push ile kaydedilen deger)
+    CALL HEX_YAZ               ; secilen 16-bit degeri hex formatta ekrana yaz
+
+    ; Yeni satir
+    MOV DL, 13
+    MOV AH, 2
+    INT 21h
+    MOV DL, 10
+    INT 21h
+
+    JMP PORT_DONGUSU           ; tekrar giris bekleme dongusune don
+
+; =====================================================
+; 8) HEX_YAZ: AX icindeki 16-bit'i 4 hex karakter halinde yazar (orn: 1A2Bh)
+;    Yontem: AX -> BX alinip 4 dongu ile her seferinde ust nibble BH'den alinir.
+; =====================================================
+HEX_YAZ PROC
+    PUSH CX                    ; CX'i koru (dongu sayaci olarak kullanilacak)
+    PUSH BX                    ; BX'i koru (AX'in kopyasi icin)
+    PUSH DX                    ; DX'i koru (yazma islemleri DL kullanacak)
+
+    MOV BX, AX                 ; BX = AX  (kopya: rahatca nibble islemi yapilir)
+    MOV CX, 4                  ; 4 nibble (16 bit / 4bit = 4 karakter)
+
+YAZ_DONGU:
+    MOV DL, BH                 ; BH = BX'in yuksek bayti; burada BH'in ust nibble'i hedefleniyor
+    SHR DL, 4                  ; DL >>= 4 -> BH'in ust nibble'i (ilk nibble) DL'in alt 4 bitine gelir
+                               ; orn: BH = 0xA3 -> DL = 0x0A (sonraki islem ASCII'a cevirir)
+
+    CMP DL, 9                  ; DL <= 9 ise 0..9 araliginda (karakter 0..9)
+    JBE RAKAM                  ; eger DL <= 9 ise rakam yoluna atla
+    ADD DL, 7                  ; DL >= 10 ise A-F olmasi icin 7 ekle
+                               ; neden? sonra + '0' (30h) yapilinca 10 -> 'A' (0x41) olur:
+                               ;   10 + 7 + 0x30 = 0x41 ('A')
+
+RAKAM:
+    ADD DL, 30h                ; ASCII donusturme: 0 -> '0' (0x30), A icin zaten duzeltildi
+    MOV AH, 2                  ; INT 21h AH=2: DL'deki karakteri yaz
+    INT 21h
+
+    ROL BX, 4                  ; BX'i 4 bit sola dondur -> bir sonraki nibble BH'ye gelir
+                               ; ROL kullanilarak siradaki nibble BH'in ust bolumune tasiniyor
+
+    LOOP YAZ_DONGU             ; CX -= 1; eger CX != 0 ise donguye don
+
+    MOV DL, 'h'                ; kelime sonuna 'h' ekle (hex gosterim son eki)
+    MOV AH, 2
+    INT 21h
+
+    POP DX                     ; register geri yukleme (ters sirada)
+    POP BX
+    POP CX
+    RET                        ; cagiran yere don
+HEX_YAZ ENDP
+
+END START
